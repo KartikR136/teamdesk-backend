@@ -17,6 +17,7 @@ import {
 } from "../lib/pagination";
 import { logActivity, ActivityAction } from "../lib/activityLog";
 import { notifyMany, NotificationType } from "../lib/notifications";
+import { normalizeEmail } from "../lib/emailValidation";
 
 const router = Router();
 router.use(requireAuth);
@@ -24,7 +25,10 @@ router.use(requireAuth);
 const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 const createInvitationSchema = z.object({
-  email: z.string().email(),
+  email: z
+    .string()
+    .email()
+    .transform((e) => normalizeEmail(e)),
   role: z
     .enum(["ADMIN", "MANAGER", "MEMBER", "VIEWER"])
     .optional()

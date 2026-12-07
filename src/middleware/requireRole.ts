@@ -17,23 +17,35 @@ async function getMembership(
 ): Promise<Membership | null> {
   const cacheKey = membershipCacheKey(userId, organizationId);
 
-  const cached = await redis.get(cacheKey);
-  if (cached) {
-    return cached === "null" ? null : (JSON.parse(cached) as Membership);
+  // Redis is only a cache. If it is down/misconfigured we must still serve
+  // the request from Postgres instead of failing every authenticated
+  // write (login doesn't touch Redis, which is why login can work while
+  // every create/update route fails).
+  try {
+    const cached = await redis.get(cacheKey);
+    if (cached) {
+      return cached === "null" ? null : (JSON.parse(cached) as Membership);
+    }
+  } catch (err) {
+    console.error("membership cache read failed, falling back to DB:", err);
   }
 
   const membership = await prisma.membership.findUnique({
     where: { userId_organizationId: { userId, organizationId } },
   });
 
-  // Cache the negative result too ("null") — prevents repeated DB hits
+  // Cache the negative result too ("null") - prevents repeated DB hits
   // for a user probing orgs they don't belong to.
-  await redis.set(
-    cacheKey,
-    membership ? JSON.stringify(membership) : "null",
-    "EX",
-    MEMBERSHIP_CACHE_TTL_SECONDS,
-  );
+  try {
+    await redis.set(
+      cacheKey,
+      membership ? JSON.stringify(membership) : "null",
+      "EX",
+      MEMBERSHIP_CACHE_TTL_SECONDS,
+    );
+  } catch (err) {
+    console.error("membership cache write failed:", err);
+  }
 
   return membership;
 }
@@ -51,7 +63,11 @@ export async function invalidateMembershipCache(
   userId: string,
   organizationId: string,
 ): Promise<void> {
-  await redis.del(membershipCacheKey(userId, organizationId));
+  try {
+    await redis.del(membershipCacheKey(userId, organizationId));
+  } catch (err) {
+    console.error("membership cache invalidation failed:", err);
+  }
 }
 
 // Role hierarchy — higher number = more permissions.
