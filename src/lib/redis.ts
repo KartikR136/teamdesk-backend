@@ -1,13 +1,14 @@
 import Redis from "ioredis";
 import { env } from "../config/env";
 
-export const redis = new Redis(env.redisUrl!, {
-  // Fail fast instead of queueing/hanging requests when Redis is down.
+const url = env.redisUrl!;
+const needsTls = url.includes("upstash.io") && !url.startsWith("rediss://");
+
+export const redis = new Redis(url, {
   maxRetriesPerRequest: 1,
   connectTimeout: 5000,
+  enableOfflineQueue: false,
+  retryStrategy: (times) => Math.min(times * 500, 5000),
+  ...(needsTls ? { tls: {} } : {}),
 });
-
-// Without a listener, ioredis connection errors are noisy/unhandled.
-redis.on("error", (err) => {
-  console.error("Redis error:", err.message);
-});
+redis.on("error", (e) => console.error("Redis error:", e.message));
